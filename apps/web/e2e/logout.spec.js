@@ -5,8 +5,41 @@ import { test, expect } from '@playwright/test';
 // ---------------------------------------------------------------------------
 
 const FAKE_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyLTEyMyIsInJvbGUiOiJ1c2VyIn0.fake';
+const USER_ID = 'user-123';
+const EVENT_ID = 'evt-001';
 const EVENTS_PATTERN = '**/api/v1/events**';
 const LOGOUT_URL = '**/api/v1/auth/logout';
+
+const MOCK_PROFILE = {
+  id: USER_ID,
+  firstname: 'Alice',
+  lastname: 'Smith',
+  email: 'alice@example.com',
+  timezone: 'Europe/London',
+  emailVerified: true,
+  systemRole: 'USER',
+  status: 'ACTIVE',
+  createdAt: '2026-01-01T00:00:00.000Z',
+};
+
+const MOCK_ADMIN_PROFILE = { ...MOCK_PROFILE, systemRole: 'SYSTEM_ADMIN' };
+
+const MOCK_EVENT = {
+  id: EVENT_ID,
+  ownerId: USER_ID,
+  subject: 'Annual Team Meeting',
+  eventDatetime: '2026-06-15T09:00:00.000Z',
+  eventTimezone: 'UTC',
+  location: 'Conference Room B',
+  description: 'Q2 review session',
+  status: 'ACTIVE',
+  createdAt: '2026-01-01T00:00:00.000Z',
+};
+
+function jsonRoute(body, status = 200) {
+  return (route) =>
+    route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+}
 
 /** Set up an authenticated session landing on /events, with an empty events list. */
 async function setupAuthenticated(page) {
@@ -20,7 +53,96 @@ async function setupAuthenticated(page) {
   );
 }
 
+// Each authenticated page's minimal route setup, just enough to mount
+// without an error/loading state so the Logout control can be asserted.
+const PAGES = [
+  {
+    path: '/events',
+    setup: async (page) => {
+      await page.route(EVENTS_PATTERN, jsonRoute({ success: true, data: [], error: null }));
+    },
+  },
+  {
+    path: `/events/${EVENT_ID}`,
+    setup: async (page) => {
+      await page.route(
+        `**/api/v1/events/${EVENT_ID}`,
+        jsonRoute({ success: true, data: { event: MOCK_EVENT }, error: null })
+      );
+    },
+  },
+  {
+    path: '/profile',
+    setup: async (page) => {
+      await page.route(
+        `**/api/v1/users/${USER_ID}`,
+        jsonRoute({ success: true, data: { user: MOCK_PROFILE }, error: null })
+      );
+    },
+  },
+  {
+    path: '/api-keys',
+    // Reached via client-side navigation from /profile, not page.goto --
+    // a direct/hard navigation to /api-keys hits an unrelated, pre-existing
+    // dev-proxy bug (vite.config.js's bare '/api' prefix also matches
+    // '/api-keys', so it gets proxied to the backend and 502s instead of
+    // serving the SPA shell). Out of scope for logout; flagged separately.
+    viaProfileLink: 'Manage API keys',
+    setup: async (page) => {
+      await page.route(
+        `**/api/v1/users/${USER_ID}`,
+        jsonRoute({ success: true, data: { user: MOCK_PROFILE }, error: null })
+      );
+      await page.route(
+        `**/api/v1/users/${USER_ID}/api-keys`,
+        jsonRoute({ success: true, data: { api_keys: [] }, error: null })
+      );
+    },
+  },
+  {
+    path: '/email-branding',
+    setup: async (page) => {
+      await page.route(`**/api/v1/users/${USER_ID}/email-wrapper`, (route) =>
+        route.fulfill({
+          status: 404,
+          contentType: 'application/json',
+          body: JSON.stringify({ success: false, data: null, error: { code: 'NOT_FOUND', message: 'Not configured.' } }),
+        })
+      );
+    },
+  },
+  {
+    path: '/admin',
+    setup: async (page) => {
+      await page.route(
+        `**/api/v1/users/${USER_ID}`,
+        jsonRoute({ success: true, data: { user: MOCK_ADMIN_PROFILE }, error: null })
+      );
+      await page.route('**/api/v1/admin/users**', jsonRoute({ success: true, data: { users: [] }, error: null }));
+      await page.route('**/api/v1/admin/settings**', jsonRoute({ success: true, data: { settings: [] }, error: null }));
+      await page.route('**/api/v1/admin/events**', jsonRoute({ success: true, data: { events: [] }, error: null }));
+      await page.route('**/api/v1/admin/audit-logs**', jsonRoute({ success: true, data: { logs: [] }, error: null }));
+    },
+  },
+];
+
 test.describe('Logout', () => {
+  for (const target of PAGES) {
+    test(`Logout control is visible on ${target.path}`, async ({ page }) => {
+      await page.addInitScript((t) => localStorage.setItem('rms_token', t), FAKE_TOKEN);
+      await target.setup(page);
+
+      if (target.viaProfileLink) {
+        await page.goto('/profile');
+        await page.getByRole('link', { name: target.viaProfileLink }).click();
+        await page.waitForURL(target.path);
+      } else {
+        await page.goto(target.path);
+      }
+      await expect(page.getByRole('button', { name: /log out/i })).toBeVisible();
+    });
+  }
+
   test('is reachable from every authenticated page and ends the session', async ({ page }) => {
     await setupAuthenticated(page);
 

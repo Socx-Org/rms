@@ -1,5 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { useLogout } from '../hooks/useAuth.js';
 
 // Shared across every authenticated page (rms#34) -- useLogout() itself
@@ -12,6 +13,7 @@ import { useLogout } from '../hooks/useAuth.js';
 // "logged in" on failure is the wrong default for an explicit logout.
 export default function LogoutButton({ className = '' }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const logout = useLogout();
 
   async function handleLogout() {
@@ -22,6 +24,11 @@ export default function LogoutButton({ className = '' }) {
       // explicitly asked to log out; a network/server error here must
       // not leave them stuck looking logged in.
     } finally {
+      // Drop every cached query, not just the token -- several query keys
+      // (e.g. events, admin lists) aren't keyed by user id, so a different
+      // user logging in afterwards in the same SPA session would otherwise
+      // see the previous user's cached data until a background refetch.
+      queryClient.clear();
       navigate('/login', { replace: true });
     }
   }

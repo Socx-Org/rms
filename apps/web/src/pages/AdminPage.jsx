@@ -737,8 +737,17 @@ export default function AdminPage() {
 
   if (!userId || profile.isPending) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <p className="text-sm text-gray-500">Loading…</p>
+      <div className="min-h-screen bg-gray-50">
+        <header className="bg-white border-b border-gray-200 px-6 py-4 flex items-center gap-4">
+          <Link to="/events" className="text-sm text-indigo-600 hover:underline">
+            ← Events
+          </Link>
+          <h1 className="text-xl font-semibold text-gray-900">Admin Panel</h1>
+          {userId && <LogoutButton className="ml-auto" />}
+        </header>
+        <div className="flex items-center justify-center py-24">
+          <p className="text-sm text-gray-500">Loading…</p>
+        </div>
       </div>
     );
   }

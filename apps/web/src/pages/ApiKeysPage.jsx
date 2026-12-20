@@ -517,6 +517,23 @@ export default function ApiKeysPage() {
     return (
       <div className="min-h-screen bg-gray-50 py-12 sm:px-6 lg:px-8">
         <div className="sm:mx-auto sm:w-full sm:max-w-4xl">
+          <div className="flex items-center justify-between mb-8">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-600">
+                <span className="text-sm font-bold text-white select-none">RMS</span>
+              </div>
+              <h1 className="text-2xl font-bold tracking-tight text-gray-900">API Keys</h1>
+            </div>
+            <div className="flex items-center gap-4">
+              <Link
+                to="/profile"
+                className="text-sm font-medium text-indigo-600 hover:text-indigo-500"
+              >
+                ← Back to profile
+              </Link>
+              <LogoutButton />
+            </div>
+          </div>
           <Alert type="error">{msg}</Alert>
         </div>
       </div>
