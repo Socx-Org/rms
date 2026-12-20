@@ -194,4 +194,72 @@ describe('Auth password reset', () => {
       expect(second.body.error.code).toBe('TOKEN_USED');
     } finally { await prisma.$disconnect(); }
   }, 30000);
+
+  test('two concurrent requests for the same token: exactly one succeeds, the other sees TOKEN_USED', async () => {
+    const prisma = new PrismaClient();
+    const suffix = `${Date.now() % 100000}-pr5-${WORKER_ID}`;
+    try {
+      const email = `pwreset5+${suffix}@example.com`;
+      await setupVerifiedUser(prisma, email);
+      await request(baseUrl).post('/api/v1/auth/request-password-reset').send({ email });
+      const token = await extractResetToken(prisma, email);
+
+      const [a, b] = await Promise.all([
+        request(baseUrl).post('/api/v1/auth/reset-password').send({ token, newPassword: 'ConcurrentPw01' }).set('Accept', 'application/json'),
+        request(baseUrl).post('/api/v1/auth/reset-password').send({ token, newPassword: 'ConcurrentPw02' }).set('Accept', 'application/json'),
+      ]);
+      const statuses = [a.status, b.status].sort();
+      expect(statuses).toEqual([200, 400]);
+      const loser = a.status === 400 ? a : b;
+      expect(loser.body.error.code).toBe('TOKEN_USED');
+    } finally { await prisma.$disconnect(); }
+  }, 30000);
+
+  test('resetting via one of several outstanding links invalidates the others too', async () => {
+    const prisma = new PrismaClient();
+    const suffix = `${Date.now() % 100000}-pr6-${WORKER_ID}`;
+    try {
+      const email = `pwreset6+${suffix}@example.com`;
+      await setupVerifiedUser(prisma, email);
+
+      await request(baseUrl).post('/api/v1/auth/request-password-reset').send({ email });
+      const tokenOld = await extractResetToken(prisma, email);
+      await new Promise(r => setTimeout(r, 50));
+      await request(baseUrl).post('/api/v1/auth/request-password-reset').send({ email });
+      const tokenNew = await extractResetToken(prisma, email);
+      expect(tokenNew).not.toBe(tokenOld);
+
+      const reset = await request(baseUrl).post('/api/v1/auth/reset-password')
+        .send({ token: tokenNew, newPassword: 'FromNewerLink01' })
+        .set('Accept', 'application/json');
+      expect(reset.status).toBe(200);
+
+      // The older, still-unexpired link must no longer work
+      const resetOld = await request(baseUrl).post('/api/v1/auth/reset-password')
+        .send({ token: tokenOld, newPassword: 'FromOlderLink02' })
+        .set('Accept', 'application/json');
+      expect(resetOld.status).toBe(400);
+      expect(resetOld.body.error.code).toBe('TOKEN_USED');
+    } finally { await prisma.$disconnect(); }
+  }, 30000);
+
+  test('non-string email/token/newPassword return 400 INVALID_PAYLOAD, not a 500', async () => {
+    const badEmail = await request(baseUrl).post('/api/v1/auth/request-password-reset')
+      .send({ email: 12345 })
+      .set('Accept', 'application/json');
+    expect(badEmail.status).toBe(400);
+    expect(badEmail.body.error.code).toBe('INVALID_PAYLOAD');
+
+    const badToken = await request(baseUrl).post('/api/v1/auth/reset-password')
+      .send({ token: { nested: true }, newPassword: 'ValidPassword09' })
+      .set('Accept', 'application/json');
+    expect(badToken.status).toBe(400);
+    expect(badToken.body.error.code).toBe('INVALID_PAYLOAD');
+
+    const badPassword = await request(baseUrl).post('/api/v1/auth/reset-password')
+      .send({ token: 'some-token', newPassword: 12345678 })
+      .set('Accept', 'application/json');
+    expect(badPassword.status).toBe(400);
+    expect(badPassword.body.error.code).toBe('INVALID_PAYLOAD');
+  });
 });

@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { prisma } from '../utils/prisma.js';
+import { passwordVersion } from '../utils/passwordVersion.js';
 
 export async function authenticate(req, res, next) {
   try {
@@ -16,9 +17,9 @@ export async function authenticate(req, res, next) {
       const user = await prisma.user.findUnique({ where: { id: payload.sub } });
       if (!user || String(user.status).toLowerCase() !== 'active') return unauthorized(res);
       // A password reset invalidates every token issued before it, even ones
-      // never explicitly logged out -- compares JWT issue time to the
-      // timestamp set by POST /auth/reset-password.
-      if (user.passwordChangedAt && payload.iat * 1000 < user.passwordChangedAt.getTime())
+      // never explicitly logged out -- exact equality against the `pwv`
+      // claim embedded at sign time (see utils/passwordVersion.js).
+      if ((payload.pwv ?? 0) !== passwordVersion(user))
         return res.status(401).json(err('TOKEN_INVALIDATED', 'Your password has changed. Please sign in again.'));
       if (!user.emailVerified) return res.status(403).json(err('EMAIL_NOT_VERIFIED', 'Please verify your email.'));
       req.user = user; req.apiKeyScopes = null;

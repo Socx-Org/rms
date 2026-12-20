@@ -7,6 +7,7 @@ import { ok, created, conflict, fail, forbidden } from '../utils/response.js';
 import logger from '../utils/logger.js';
 import { enqueueVerificationEmail, enqueuePasswordResetEmail } from '../services/email.js';
 import { resendVerificationLimiter, passwordResetRequestLimiter } from '../middleware/rateLimiter.js';
+import { passwordVersion } from '../utils/passwordVersion.js';
 
 export const authRouter = Router();
 
@@ -77,7 +78,7 @@ authRouter.post('/login', async (req, res, next) => {
 		if (!ok) return fail(res, 'INVALID_CREDENTIALS', 'Email or password is incorrect.', 401);
 
 		// Create JWT
-		const token = jwt.sign({ sub: user.id, role: user.systemRole }, process.env.JWT_SECRET, { expiresIn: '7d' });
+		const token = jwt.sign({ sub: user.id, role: user.systemRole, pwv: passwordVersion(user) }, process.env.JWT_SECRET, { expiresIn: '7d' });
 
 		return ok ? created(res, { token, user: { id: user.id, email: user.email, firstname: user.firstname, lastname: user.lastname, timezone: user.timezone } }) : fail(res, 'INVALID_CREDENTIALS', 'Email or password is incorrect.', 401);
 	} catch (e) { next(e); }
@@ -134,7 +135,7 @@ authRouter.post('/resend-verification', resendVerificationLimiter, async (req, r
 authRouter.post('/request-password-reset', passwordResetRequestLimiter, async (req, res, next) => {
 	try {
 		const { email } = req.body || {};
-		if (!email) return fail(res, 'INVALID_PAYLOAD', 'email is required.', 400);
+		if (!email || typeof email !== 'string') return fail(res, 'INVALID_PAYLOAD', 'email is required.', 400);
 
 		const genericMessage = 'If an account exists for that email, a password reset link was sent.';
 		const user = await prisma.user.findUnique({ where: { email } });
@@ -156,7 +157,8 @@ authRouter.post('/request-password-reset', passwordResetRequestLimiter, async (r
 authRouter.post('/reset-password', async (req, res, next) => {
 	try {
 		const { token, newPassword } = req.body || {};
-		if (!token || !newPassword) return fail(res, 'INVALID_PAYLOAD', 'token and newPassword are required.', 400);
+		if (!token || typeof token !== 'string' || !newPassword || typeof newPassword !== 'string')
+			return fail(res, 'INVALID_PAYLOAD', 'token and newPassword are required.', 400);
 		if (newPassword.length < 8) return fail(res, 'WEAK_PASSWORD', 'Password must be at least 8 characters.', 400);
 
 		const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
@@ -167,10 +169,30 @@ authRouter.post('/reset-password', async (req, res, next) => {
 
 		const passwordHash = await bcrypt.hash(newPassword, 12);
 		const now = new Date();
-		await prisma.$transaction([
-			prisma.user.update({ where: { id: record.userId }, data: { passwordHash, passwordChangedAt: now } }),
-			prisma.passwordResetToken.update({ where: { id: record.id }, data: { usedAt: now } }),
-		]);
+
+		// Claim the token atomically (conditioned on it still being unused) so
+		// two concurrent requests for the same token can't both pass the
+		// isUsed check above and both overwrite the password. Only the
+		// request that actually claims it proceeds; the other is told the
+		// token is already used, matching what in fact happened.
+		const claimed = await prisma.$transaction(async (tx) => {
+			const claim = await tx.passwordResetToken.updateMany({
+				where: { id: record.id, usedAt: null },
+				data: { usedAt: now },
+			});
+			if (claim.count === 0) return false;
+
+			await tx.user.update({ where: { id: record.userId }, data: { passwordHash, passwordChangedAt: now } });
+			// A reset supersedes every other outstanding link for this account --
+			// otherwise an older, still-unexpired reset email could be used
+			// afterwards to overwrite the password the user just chose.
+			await tx.passwordResetToken.updateMany({
+				where: { userId: record.userId, usedAt: null },
+				data: { usedAt: now },
+			});
+			return true;
+		});
+		if (!claimed) return fail(res, 'TOKEN_USED', 'This password reset token has already been used.', 400);
 
 		return ok(res, { message: 'Password reset successfully. Please sign in with your new password.' });
 	} catch (e) { next(e); }
@@ -195,11 +217,11 @@ authRouter.post('/refresh', async (req, res, next) => {
 		if (!user) return fail(res, 'INVALID_TOKEN', 'Invalid token.', 401);
 		if (String(user.status).toLowerCase() !== 'active') return fail(res, 'ACCOUNT_DISABLED', 'Account is not active.', 403);
 		// Don't let a token invalidated by a password reset mint itself a fresh one.
-		if (user.passwordChangedAt && payload.iat * 1000 < user.passwordChangedAt.getTime())
+		if ((payload.pwv ?? 0) !== passwordVersion(user))
 			return fail(res, 'TOKEN_INVALIDATED', 'Your password has changed. Please sign in again.', 401);
 		if (!user.emailVerified) return fail(res, 'EMAIL_NOT_VERIFIED', 'Please verify your email.', 403);
 
-		const token = jwt.sign({ sub: user.id, role: user.systemRole }, process.env.JWT_SECRET, { expiresIn: '7d' });
+		const token = jwt.sign({ sub: user.id, role: user.systemRole, pwv: passwordVersion(user) }, process.env.JWT_SECRET, { expiresIn: '7d' });
 
 		return ok(res, { token });
 	} catch (e) { next(e); }
