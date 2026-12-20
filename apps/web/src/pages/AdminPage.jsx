@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { getStoredUserId } from '../hooks/useAuth.js';
 import { useGetProfile } from '../hooks/useProfile.js';
+import LogoutButton from '../components/LogoutButton.jsx';
 import {
   useAdminUsers,
   useAdminUpdateUser,
@@ -757,6 +758,7 @@ export default function AdminPage() {
           ← Events
         </Link>
         <h1 className="text-xl font-semibold text-gray-900">Admin Panel</h1>
+        <LogoutButton className="ml-auto" />
       </header>
 
       <main className="max-w-7xl mx-auto px-6 py-6" aria-label="Admin panel">

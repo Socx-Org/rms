@@ -4,6 +4,7 @@ import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { getStoredUserId } from '../hooks/useAuth.js';
+import LogoutButton from '../components/LogoutButton.jsx';
 import {
   useListApiKeys,
   useCreateApiKey,
@@ -534,12 +535,15 @@ export default function ApiKeysPage() {
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-gray-900">API Keys</h1>
           </div>
-          <Link
-            to="/profile"
-            className="text-sm font-medium text-indigo-600 hover:text-indigo-500"
-          >
-            ← Back to profile
-          </Link>
+          <div className="flex items-center gap-4">
+            <Link
+              to="/profile"
+              className="text-sm font-medium text-indigo-600 hover:text-indigo-500"
+            >
+              ← Back to profile
+            </Link>
+            <LogoutButton />
+          </div>
         </div>
 
         {/* Card */}

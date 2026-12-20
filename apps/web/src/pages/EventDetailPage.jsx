@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { getStoredUserId, getStoredUserRole } from '../hooks/useAuth.js';
+import LogoutButton from '../components/LogoutButton.jsx';
 import { useGetEvent, useUpdateEvent } from '../hooks/useEvents.js';
 import RemindersTab from './RemindersTab.jsx';
 import SubscribersTab from './SubscribersTab.jsx';
@@ -195,7 +196,7 @@ export default function EventDetailPage() {
               ← Back to events
             </Link>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-3">
             <StatusBadge status={event.status} />
             <span
               aria-label={`Role: ${roleLabel}`}
@@ -203,6 +204,7 @@ export default function EventDetailPage() {
             >
               {roleLabel}
             </span>
+            <LogoutButton />
           </div>
         </div>
 

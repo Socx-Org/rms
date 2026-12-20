@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { getStoredUserId } from '../hooks/useAuth.js';
 import { useGetProfile, useUpdateProfile, useChangePassword } from '../hooks/useProfile.js';
+import LogoutButton from '../components/LogoutButton.jsx';
 
 // ── Schemas ───────────────────────────────────────────────────────────────────
 
@@ -159,12 +160,15 @@ export default function ProfilePage() {
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-gray-900">Your Profile</h1>
           </div>
-          <Link
-            to="/events"
-            className="text-sm font-medium text-indigo-600 hover:text-indigo-500"
-          >
-            ← Back to events
-          </Link>
+          <div className="flex items-center gap-4">
+            <Link
+              to="/events"
+              className="text-sm font-medium text-indigo-600 hover:text-indigo-500"
+            >
+              ← Back to events
+            </Link>
+            <LogoutButton />
+          </div>
         </div>
         <div className="mb-4">
           <Link
