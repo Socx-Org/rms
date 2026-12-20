@@ -15,6 +15,11 @@ export async function authenticate(req, res, next) {
       if (revoked) return res.status(401).json(err('TOKEN_REVOKED', 'This token has been revoked.'));
       const user = await prisma.user.findUnique({ where: { id: payload.sub } });
       if (!user || String(user.status).toLowerCase() !== 'active') return unauthorized(res);
+      // A password reset invalidates every token issued before it, even ones
+      // never explicitly logged out -- compares JWT issue time to the
+      // timestamp set by POST /auth/reset-password.
+      if (user.passwordChangedAt && payload.iat * 1000 < user.passwordChangedAt.getTime())
+        return res.status(401).json(err('TOKEN_INVALIDATED', 'Your password has changed. Please sign in again.'));
       if (!user.emailVerified) return res.status(403).json(err('EMAIL_NOT_VERIFIED', 'Please verify your email.'));
       req.user = user; req.apiKeyScopes = null;
       return next();

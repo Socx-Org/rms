@@ -32,6 +32,20 @@ export function useLogin() {
   });
 }
 
+export function useRequestPasswordReset() {
+  return useMutation({
+    mutationFn: ({ email }) =>
+      api.post('/auth/request-password-reset', { email }).then(r => r.data.data),
+  });
+}
+
+export function useResetPassword() {
+  return useMutation({
+    mutationFn: ({ token, newPassword }) =>
+      api.post('/auth/reset-password', { token, newPassword }).then(r => r.data.data),
+  });
+}
+
 export function useLogout() {
   return useMutation({
     mutationFn: () => api.post('/auth/logout'),

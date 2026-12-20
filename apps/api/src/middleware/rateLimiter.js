@@ -58,6 +58,16 @@ const _resendVerificationLimiter = rateLimit({
   handler: make429Handler(60 * 60 * 1000),
 });
 
+// Password reset request limiter instance (wrapped below).
+const _passwordResetRequestLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 3,
+  keyGenerator: (req) => (req.body?.email || req.ip).toLowerCase(),
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: make429Handler(60 * 60 * 1000),
+});
+
 // Rate limit checks are skipped in test environments. Checked at request time
 // (not module init) because test files may override NODE_ENV after module load.
 // Uses JEST_WORKER_ID as the reliable test signal since Jest sets it unconditionally.
@@ -80,4 +90,10 @@ export const authRateLimiter = (req, res, next) => {
 export const resendVerificationLimiter = (req, res, next) => {
   if (process.env.JEST_WORKER_ID) return next();
   return _resendVerificationLimiter(req, res, next);
+};
+
+// Password reset request — 1 hour / 3 requests per email address.
+export const passwordResetRequestLimiter = (req, res, next) => {
+  if (process.env.JEST_WORKER_ID) return next();
+  return _passwordResetRequestLimiter(req, res, next);
 };

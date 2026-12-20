@@ -5,8 +5,8 @@ import jwt from 'jsonwebtoken';
 import { prisma } from '../utils/prisma.js';
 import { ok, created, conflict, fail, forbidden } from '../utils/response.js';
 import logger from '../utils/logger.js';
-import { enqueueVerificationEmail } from '../services/email.js';
-import { resendVerificationLimiter } from '../middleware/rateLimiter.js';
+import { enqueueVerificationEmail, enqueuePasswordResetEmail } from '../services/email.js';
+import { resendVerificationLimiter, passwordResetRequestLimiter } from '../middleware/rateLimiter.js';
 
 export const authRouter = Router();
 
@@ -130,6 +130,52 @@ authRouter.post('/resend-verification', resendVerificationLimiter, async (req, r
 	} catch (e) { next(e); }
 });
 
+// POST /auth/request-password-reset  (rate limited: 3 per email per hour)
+authRouter.post('/request-password-reset', passwordResetRequestLimiter, async (req, res, next) => {
+	try {
+		const { email } = req.body || {};
+		if (!email) return fail(res, 'INVALID_PAYLOAD', 'email is required.', 400);
+
+		const genericMessage = 'If an account exists for that email, a password reset link was sent.';
+		const user = await prisma.user.findUnique({ where: { email } });
+		// Do not reveal whether the email exists, or whether the account is active
+		if (!user || String(user.status).toLowerCase() !== 'active') return ok(res, { message: genericMessage });
+
+		const rawToken = crypto.randomBytes(32).toString('hex');
+		const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+		const expires = new Date(Date.now() + 60 * 60 * 1000);
+		await prisma.passwordResetToken.create({ data: { userId: user.id, tokenHash, expiresAt: expires } });
+
+		await enqueuePasswordResetEmail(user, rawToken);
+
+		return ok(res, { message: genericMessage });
+	} catch (e) { next(e); }
+});
+
+// POST /auth/reset-password
+authRouter.post('/reset-password', async (req, res, next) => {
+	try {
+		const { token, newPassword } = req.body || {};
+		if (!token || !newPassword) return fail(res, 'INVALID_PAYLOAD', 'token and newPassword are required.', 400);
+		if (newPassword.length < 8) return fail(res, 'WEAK_PASSWORD', 'Password must be at least 8 characters.', 400);
+
+		const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+		const record = await prisma.passwordResetToken.findUnique({ where: { tokenHash } });
+		if (!record) return fail(res, 'INVALID_TOKEN', 'Password reset token is invalid.', 400);
+		if (record.usedAt) return fail(res, 'TOKEN_USED', 'This password reset token has already been used.', 400);
+		if (record.expiresAt && record.expiresAt < new Date()) return fail(res, 'TOKEN_EXPIRED', 'Password reset token has expired.', 400);
+
+		const passwordHash = await bcrypt.hash(newPassword, 12);
+		const now = new Date();
+		await prisma.$transaction([
+			prisma.user.update({ where: { id: record.userId }, data: { passwordHash, passwordChangedAt: now } }),
+			prisma.passwordResetToken.update({ where: { id: record.id }, data: { usedAt: now } }),
+		]);
+
+		return ok(res, { message: 'Password reset successfully. Please sign in with your new password.' });
+	} catch (e) { next(e); }
+});
+
 // POST /auth/refresh
 authRouter.post('/refresh', async (req, res, next) => {
 	try {
@@ -148,6 +194,9 @@ authRouter.post('/refresh', async (req, res, next) => {
 		const user = await prisma.user.findUnique({ where: { id: payload.sub } });
 		if (!user) return fail(res, 'INVALID_TOKEN', 'Invalid token.', 401);
 		if (String(user.status).toLowerCase() !== 'active') return fail(res, 'ACCOUNT_DISABLED', 'Account is not active.', 403);
+		// Don't let a token invalidated by a password reset mint itself a fresh one.
+		if (user.passwordChangedAt && payload.iat * 1000 < user.passwordChangedAt.getTime())
+			return fail(res, 'TOKEN_INVALIDATED', 'Your password has changed. Please sign in again.', 401);
 		if (!user.emailVerified) return fail(res, 'EMAIL_NOT_VERIFIED', 'Please verify your email.', 403);
 
 		const token = jwt.sign({ sub: user.id, role: user.systemRole }, process.env.JWT_SECRET, { expiresIn: '7d' });

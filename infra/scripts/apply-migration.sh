@@ -70,4 +70,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/rms_003_revoked_tokens.sql
 echo "Applying rms_004 (dispatch retry_after)..."
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/rms_004_dispatch_retry_after.sql
 
+echo "Applying rms_006 (password_reset_tokens)..."
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/rms_006_password_reset.sql
+
 echo "All migrations applied successfully."

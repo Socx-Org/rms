@@ -25,4 +25,29 @@ export function buildVerificationPreview(user, rawToken) {
   return { subject, html, verifyUrl, generatedAt: new Date().toISOString() };
 }
 
-export default { renderVerificationTemplate, enqueueVerificationEmail, buildVerificationPreview };
+// Render template for password reset emails.
+export function renderPasswordResetTemplate(user, rawToken) {
+  const resetUrl = `${process.env.WEB_URL || 'http://localhost:5173'}/reset-password?token=${rawToken}`;
+  const subject = 'Reset your password';
+  const html = `<p>Hi ${user.firstname || ''},</p><p>We received a request to reset your password. Click the link below to choose a new one:</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you did not request this, you can safely ignore this email -- your password will not change.</p>`;
+  return { subject, html, resetUrl };
+}
+
+export async function enqueuePasswordResetEmail(enqueueFn, user, rawToken) {
+  try {
+    const { subject, html } = renderPasswordResetTemplate(user, rawToken);
+    await enqueueFn({ userId: user.id, to: user.email, subject, bodyHtml: html });
+  } catch (e) {
+    console.warn('[packages/email] enqueue password reset email failed:', e && e.message ? e.message : e);
+  }
+}
+
+export function buildPasswordResetPreview(user, rawToken) {
+  const { subject, html, resetUrl } = renderPasswordResetTemplate(user, rawToken);
+  return { subject, html, resetUrl, generatedAt: new Date().toISOString() };
+}
+
+export default {
+  renderVerificationTemplate, enqueueVerificationEmail, buildVerificationPreview,
+  renderPasswordResetTemplate, enqueuePasswordResetEmail, buildPasswordResetPreview,
+};
