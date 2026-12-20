@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { getStoredUserId } from '../hooks/useAuth.js';
 import { useListEvents, useCreateEvent, useCancelEvent } from '../hooks/useEvents.js';
+import LogoutButton from '../components/LogoutButton.jsx';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -369,6 +370,7 @@ export default function EventsPage() {
             >
               Edit profile
             </Link>
+            <LogoutButton />
             <button
               type="button"
               onClick={() => { setShowCreate(true); setCreateOk(false); }}

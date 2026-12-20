@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { getStoredUserId } from '../hooks/useAuth.js';
 import { useGetProfile } from '../hooks/useProfile.js';
+import LogoutButton from '../components/LogoutButton.jsx';
 import {
   useAdminUsers,
   useAdminUpdateUser,
@@ -736,8 +737,17 @@ export default function AdminPage() {
 
   if (!userId || profile.isPending) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <p className="text-sm text-gray-500">Loading…</p>
+      <div className="min-h-screen bg-gray-50">
+        <header className="bg-white border-b border-gray-200 px-6 py-4 flex items-center gap-4">
+          <Link to="/events" className="text-sm text-indigo-600 hover:underline">
+            ← Events
+          </Link>
+          <h1 className="text-xl font-semibold text-gray-900">Admin Panel</h1>
+          {userId && <LogoutButton className="ml-auto" />}
+        </header>
+        <div className="flex items-center justify-center py-24">
+          <p className="text-sm text-gray-500">Loading…</p>
+        </div>
       </div>
     );
   }
@@ -757,6 +767,7 @@ export default function AdminPage() {
           ← Events
         </Link>
         <h1 className="text-xl font-semibold text-gray-900">Admin Panel</h1>
+        <LogoutButton className="ml-auto" />
       </header>
 
       <main className="max-w-7xl mx-auto px-6 py-6" aria-label="Admin panel">

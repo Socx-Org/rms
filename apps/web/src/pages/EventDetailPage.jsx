@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { getStoredUserId, getStoredUserRole } from '../hooks/useAuth.js';
+import LogoutButton from '../components/LogoutButton.jsx';
 import { useGetEvent, useUpdateEvent } from '../hooks/useEvents.js';
 import RemindersTab from './RemindersTab.jsx';
 import SubscribersTab from './SubscribersTab.jsx';
@@ -120,8 +121,13 @@ export default function EventDetailPage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <p className="text-sm text-gray-500">Loading…</p>
+      <div className="min-h-screen bg-gray-50 flex flex-col">
+        <div className="flex items-center justify-end px-6 py-4">
+          <LogoutButton />
+        </div>
+        <div className="flex-1 flex items-center justify-center">
+          <p className="text-sm text-gray-500">Loading…</p>
+        </div>
       </div>
     );
   }
@@ -130,10 +136,13 @@ export default function EventDetailPage() {
     return (
       <div className="min-h-screen bg-gray-50 py-12 sm:px-6 lg:px-8">
         <div className="sm:mx-auto sm:w-full sm:max-w-2xl">
-          <Link to="/events" className="text-sm font-medium text-indigo-600 hover:text-indigo-500">
-            ← Back to events
-          </Link>
-          <div role="alert" className="mt-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700 ring-1 ring-red-200">
+          <div className="flex items-center justify-between mb-4">
+            <Link to="/events" className="text-sm font-medium text-indigo-600 hover:text-indigo-500">
+              ← Back to events
+            </Link>
+            <LogoutButton />
+          </div>
+          <div role="alert" className="rounded-md bg-red-50 px-4 py-3 text-sm text-red-700 ring-1 ring-red-200">
             {error?.response?.data?.error?.message ?? error?.message ?? 'Failed to load event.'}
           </div>
         </div>
@@ -195,7 +204,7 @@ export default function EventDetailPage() {
               ← Back to events
             </Link>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-3">
             <StatusBadge status={event.status} />
             <span
               aria-label={`Role: ${roleLabel}`}
@@ -203,6 +212,7 @@ export default function EventDetailPage() {
             >
               {roleLabel}
             </span>
+            <LogoutButton />
           </div>
         </div>
 

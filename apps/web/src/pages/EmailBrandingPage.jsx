@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { getStoredUserId } from '../hooks/useAuth.js';
+import LogoutButton from '../components/LogoutButton.jsx';
 import {
   useGetEmailBranding,
   useUpsertEmailBranding,
@@ -211,12 +212,15 @@ export default function EmailBrandingPage() {
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-gray-900">Email Branding</h1>
           </div>
-          <Link
-            to="/profile"
-            className="text-sm font-medium text-indigo-600 hover:text-indigo-500"
-          >
-            ← Back to profile
-          </Link>
+          <div className="flex items-center gap-4">
+            <Link
+              to="/profile"
+              className="text-sm font-medium text-indigo-600 hover:text-indigo-500"
+            >
+              ← Back to profile
+            </Link>
+            <LogoutButton />
+          </div>
         </div>
 
         {/* Description */}
