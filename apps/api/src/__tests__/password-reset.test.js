@@ -215,6 +215,53 @@ describe('Auth password reset', () => {
     } finally { await prisma.$disconnect(); }
   }, 30000);
 
+  test('two concurrent resets via two DIFFERENT outstanding tokens for the same account: exactly one succeeds', async () => {
+    const prisma = new PrismaClient();
+    const suffix = `${Date.now() % 100000}-pr5b-${WORKER_ID}`;
+    try {
+      const email = `pwreset5b+${suffix}@example.com`;
+      await setupVerifiedUser(prisma, email);
+
+      await request(baseUrl).post('/api/v1/auth/request-password-reset').send({ email });
+      const tokenA = await extractResetToken(prisma, email);
+      await new Promise(r => setTimeout(r, 50));
+      await request(baseUrl).post('/api/v1/auth/request-password-reset').send({ email });
+      const tokenB = await extractResetToken(prisma, email);
+      expect(tokenB).not.toBe(tokenA);
+
+      // Each token independently passes its own atomic per-token claim --
+      // the thing that must stop both from succeeding is the user-row lock,
+      // since the token rows themselves are distinct.
+      const [a, b] = await Promise.all([
+        request(baseUrl).post('/api/v1/auth/reset-password').send({ token: tokenA, newPassword: 'ViaTokenA001' }).set('Accept', 'application/json'),
+        request(baseUrl).post('/api/v1/auth/reset-password').send({ token: tokenB, newPassword: 'ViaTokenB002' }).set('Accept', 'application/json'),
+      ]);
+      const statuses = [a.status, b.status].sort();
+      expect(statuses).toEqual([200, 400]);
+      const loser = a.status === 400 ? a : b;
+      expect(loser.body.error.code).toBe('TOKEN_USED');
+    } finally { await prisma.$disconnect(); }
+  }, 30000);
+
+  test('request-password-reset with a numeric email does not crash the real rate-limiter keyGenerator', async () => {
+    // JEST_WORKER_ID makes passwordResetRequestLimiter a no-op (see
+    // middleware/rateLimiter.js) so other tests in this file aren't flaky
+    // under parallel runs -- but that also means this specific input never
+    // exercises the real keyGenerator. Temporarily clear it so this one
+    // request goes through the actual production middleware path.
+    const saved = process.env.JEST_WORKER_ID;
+    delete process.env.JEST_WORKER_ID;
+    try {
+      const resp = await request(baseUrl).post('/api/v1/auth/request-password-reset')
+        .send({ email: 12345 })
+        .set('Accept', 'application/json');
+      expect(resp.status).toBe(400);
+      expect(resp.body.error.code).toBe('INVALID_PAYLOAD');
+    } finally {
+      process.env.JEST_WORKER_ID = saved;
+    }
+  });
+
   test('resetting via one of several outstanding links invalidates the others too', async () => {
     const prisma = new PrismaClient();
     const suffix = `${Date.now() % 100000}-pr6-${WORKER_ID}`;

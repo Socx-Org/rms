@@ -5,6 +5,15 @@ import rateLimit from 'express-rate-limit';
 
 const retryAfterIso = (windowMs) => new Date(Date.now() + windowMs).toISOString();
 
+// A malformed payload (e.g. a numeric or object `email`) must still key by
+// IP rather than crash the keyGenerator -- it runs before the route's own
+// body validation, so a bad type here would otherwise 500 before that
+// validation ever gets a chance to return a clean 400.
+const emailOrIpKey = (req) => {
+  const email = req.body?.email;
+  return (typeof email === 'string' && email ? email : req.ip).toLowerCase();
+};
+
 const make429Handler = (windowMs) => (req, res) => {
   const retryAfter = retryAfterIso(windowMs);
   res.status(429).json({ success: false, data: null, error: {
@@ -52,7 +61,7 @@ const _authRateLimiter = rateLimit({
 const _resendVerificationLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 3,
-  keyGenerator: (req) => (req.body?.email || req.ip).toLowerCase(),
+  keyGenerator: emailOrIpKey,
   standardHeaders: true,
   legacyHeaders: false,
   handler: make429Handler(60 * 60 * 1000),
@@ -62,7 +71,7 @@ const _resendVerificationLimiter = rateLimit({
 const _passwordResetRequestLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 3,
-  keyGenerator: (req) => (req.body?.email || req.ip).toLowerCase(),
+  keyGenerator: emailOrIpKey,
   standardHeaders: true,
   legacyHeaders: false,
   handler: make429Handler(60 * 60 * 1000),

@@ -175,7 +175,17 @@ authRouter.post('/reset-password', async (req, res, next) => {
 		// isUsed check above and both overwrite the password. Only the
 		// request that actually claims it proceeds; the other is told the
 		// token is already used, matching what in fact happened.
+		//
+		// That alone isn't enough when two DIFFERENT outstanding tokens for
+		// the same account race each other -- each would claim its own,
+		// distinct row and both would reach the user update. Lock the user
+		// row first so overlapping reset completions for the same account
+		// run serially; the second transaction blocks until the first
+		// commits, then re-reads its own token as already invalidated by
+		// the first transaction's sibling-invalidation step below.
 		const claimed = await prisma.$transaction(async (tx) => {
+			await tx.$queryRaw`SELECT id FROM users WHERE id = ${record.userId}::uuid FOR UPDATE`;
+
 			const claim = await tx.passwordResetToken.updateMany({
 				where: { id: record.id, usedAt: null },
 				data: { usedAt: now },
