@@ -21,5 +21,12 @@ export function useChangePassword(userId) {
     mutationFn: ({ currentPassword, newPassword }) =>
       api.post(`/users/${userId}/change-password`, { currentPassword, newPassword })
         .then(r => r.data.data),
+    onSuccess(data) {
+      // The API invalidates every token issued before this change (same
+      // guarantee as POST /auth/reset-password) and returns a fresh one for
+      // this session -- store it so this tab isn't logged out by its own
+      // password change.
+      if (data?.token) localStorage.setItem('rms_token', data.token);
+    },
   });
 }

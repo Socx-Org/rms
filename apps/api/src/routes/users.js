@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import bcrypt from 'bcrypt';
+import jwt from 'jsonwebtoken';
 import { authenticate } from '../middleware/auth.js';
 import { prisma } from '../utils/prisma.js';
 import { ok, created, fail, forbidden, notFound, conflict } from '../utils/response.js';
@@ -121,8 +122,21 @@ usersRouter.post('/:id/change-password', authenticate, async (req, res, next) =>
 		if (!valid) return fail(res, 'INCORRECT_PASSWORD', 'Current password is incorrect.', 400);
 
 		const passwordHash = await bcrypt.hash(newPassword, 12);
-		await prisma.user.update({ where: { id }, data: { passwordHash } });
-		return ok(res, { message: 'Password changed successfully.' });
+		const now = new Date();
+		await prisma.user.update({ where: { id }, data: { passwordHash, passwordChangedAt: now } });
+
+		// Every token issued before now -- including, deliberately, the one
+		// used to make this very request -- stops matching the password
+		// version (see middleware/auth.js / utils/passwordVersion.js), the
+		// same guarantee POST /auth/reset-password gives. Hand back a fresh
+		// token for this session so the caller isn't logged out by their
+		// own password change.
+		const token = jwt.sign(
+			{ sub: user.id, role: user.systemRole, pwv: now.getTime() },
+			process.env.JWT_SECRET,
+			{ expiresIn: '7d' }
+		);
+		return ok(res, { message: 'Password changed successfully.', token });
 	} catch (e) { next(e); }
 });
 

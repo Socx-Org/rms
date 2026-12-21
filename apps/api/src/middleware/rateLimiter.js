@@ -5,6 +5,15 @@ import rateLimit from 'express-rate-limit';
 
 const retryAfterIso = (windowMs) => new Date(Date.now() + windowMs).toISOString();
 
+// A malformed payload (e.g. a numeric or object `email`) must still key by
+// IP rather than crash the keyGenerator -- it runs before the route's own
+// body validation, so a bad type here would otherwise 500 before that
+// validation ever gets a chance to return a clean 400.
+const emailOrIpKey = (req) => {
+  const email = req.body?.email;
+  return (typeof email === 'string' && email ? email : req.ip).toLowerCase();
+};
+
 const make429Handler = (windowMs) => (req, res) => {
   const retryAfter = retryAfterIso(windowMs);
   res.status(429).json({ success: false, data: null, error: {
@@ -52,7 +61,17 @@ const _authRateLimiter = rateLimit({
 const _resendVerificationLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 3,
-  keyGenerator: (req) => (req.body?.email || req.ip).toLowerCase(),
+  keyGenerator: emailOrIpKey,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: make429Handler(60 * 60 * 1000),
+});
+
+// Password reset request limiter instance (wrapped below).
+const _passwordResetRequestLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 3,
+  keyGenerator: emailOrIpKey,
   standardHeaders: true,
   legacyHeaders: false,
   handler: make429Handler(60 * 60 * 1000),
@@ -80,4 +99,10 @@ export const authRateLimiter = (req, res, next) => {
 export const resendVerificationLimiter = (req, res, next) => {
   if (process.env.JEST_WORKER_ID) return next();
   return _resendVerificationLimiter(req, res, next);
+};
+
+// Password reset request — 1 hour / 3 requests per email address.
+export const passwordResetRequestLimiter = (req, res, next) => {
+  if (process.env.JEST_WORKER_ID) return next();
+  return _passwordResetRequestLimiter(req, res, next);
 };
