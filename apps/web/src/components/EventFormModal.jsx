@@ -39,8 +39,12 @@ export default function EventFormModal({
         subject: subject.trim(),
         eventDatetime: new Date(datetime).toISOString(),
         eventTimezone: timezone,
-        location:      location.trim() || undefined,
-        description:   description.trim() || undefined,
+        // Sent as real strings (not `|| undefined`) so clearing a pre-filled
+        // field in the duplicate form actually clears it -- the duplicate
+        // endpoint treats an omitted field as "no opinion, keep the
+        // original" but a present empty string as "clear it".
+        location:      location.trim(),
+        description:   description.trim(),
       });
       onClose();
     } catch (err) {

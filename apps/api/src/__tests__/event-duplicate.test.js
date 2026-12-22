@@ -187,6 +187,27 @@ describe('POST /events/:id/duplicate', () => {
     expect(dup.body.data.event.subject).toBe('Original Event');
   }, 30000);
 
+  test('an explicit empty string for description/location clears them rather than keeping the original\'s', async () => {
+    const suffix = `${Date.now() % 100000}-w${WORKER_ID}-clearfields`;
+    const { token } = await createVerifiedUser(suffix);
+    // original has description: 'Original description', location: 'Room 1' (see createEvent())
+    const original = await createEvent(token, 48);
+
+    const dup = await request(baseUrl)
+      .post(`/api/v1/events/${original.id}/duplicate`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        eventDatetime: new Date(Date.now() + 240 * 3600 * 1000).toISOString(),
+        description: '',
+        location: '',
+      })
+      .set('Accept', 'application/json');
+
+    expect(dup.status).toBe(201);
+    expect(dup.body.data.event.description).toBe('');
+    expect(dup.body.data.event.location).toBe('');
+  }, 30000);
+
   test('preserves an unsubscribed subscriber\'s status rather than resetting it', async () => {
     const suffix = `${Date.now() % 100000}-w${WORKER_ID}-unsub`;
     const { token } = await createVerifiedUser(suffix);
@@ -358,6 +379,16 @@ describe('POST /events/:id/duplicate', () => {
       .set('Authorization', `Bearer ${token}`);
     expect(cancel.status).toBe(200);
 
+    // The owner must still be able to view their own cancelled event -- the
+    // detail page (and its Duplicate button) would otherwise be unreachable
+    // for a real, non-admin user, even though the endpoint below has no
+    // status restriction.
+    const get = await request(baseUrl)
+      .get(`/api/v1/events/${original.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept', 'application/json');
+    expect(get.status).toBe(200);
+
     const dup = await request(baseUrl)
       .post(`/api/v1/events/${original.id}/duplicate`)
       .set('Authorization', `Bearer ${token}`)
@@ -366,6 +397,25 @@ describe('POST /events/:id/duplicate', () => {
 
     expect(dup.status).toBe(201);
     expect(dup.body.data.event.status).toBe('ACTIVE');
+  }, 30000);
+
+  test('an ARCHIVED (soft-deleted) event still 404s for a non-admin owner -- CANCELLED visibility fix must not loosen this', async () => {
+    const suffix = `${Date.now() % 100000}-w${WORKER_ID}-archived`;
+    const { token } = await createVerifiedUser(suffix);
+    const original = await createEvent(token, 48);
+
+    const del = await request(baseUrl)
+      .delete(`/api/v1/events/${original.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept', 'application/json');
+    expect(del.status).toBe(200);
+    expect(del.body.data.event.status).toBe('ARCHIVED');
+
+    const get = await request(baseUrl)
+      .get(`/api/v1/events/${original.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept', 'application/json');
+    expect(get.status).toBe(404);
   }, 30000);
 
   test('duplicate is owned by the duplicating user, even if they are not the original owner', async () => {

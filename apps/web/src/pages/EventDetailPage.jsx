@@ -194,9 +194,15 @@ export default function EventDetailPage() {
   async function handleDuplicate(data) {
     const result = await duplicate.mutateAsync({ id, ...data });
     const skipped = result.skippedReminders ?? [];
+    // Explicitly clear in the no-skip case too -- this page stays mounted
+    // across the navigation below (same route, different :id), so a notice
+    // left over from a previous duplicate would otherwise still show on an
+    // event whose own duplicate had nothing skipped.
     if (skipped.length > 0) {
       const reasons = skipped.map(s => `"${s.subjectTemplate}" (${s.reason})`).join('; ');
       setDuplicateNotice(`Duplicated, but ${skipped.length} reminder${skipped.length > 1 ? 's' : ''} could not be carried over: ${reasons}`);
+    } else {
+      setDuplicateNotice(null);
     }
     navigate(`/events/${result.event.id}`);
   }

@@ -170,9 +170,13 @@ eventsRouter.get('/:id', authenticate, requireEventRole('OWNER', 'CONTRIBUTOR', 
 		const event = await prisma.event.findUnique({ where: { id } });
 		if (!event) return notFound(res, 'Event not found.');
 
-		// If event not active, non-admins should see 404
+		// ARCHIVED is soft-delete (DELETE /events/:id); non-admins should see
+		// 404 for it, same as a deleted resource. CANCELLED is just a status
+		// flag on a still-visible event -- its owner/contributor/reader (the
+		// only people who get past requireEventRole above) should still be
+		// able to see it, e.g. to view why it was cancelled or duplicate it.
 		const callerRole2 = String(req.user.systemRole).toLowerCase();
-		if (String(event.status).toLowerCase() !== 'active' && callerRole2 !== 'system_admin' && callerRole2 !== 'super_admin')
+		if (String(event.status).toLowerCase() === 'archived' && callerRole2 !== 'system_admin' && callerRole2 !== 'super_admin')
 			return notFound(res, 'Event not found.');
 
 		const ev = await prisma.event.findUnique({ where: { id }, include: { reminders: true, subscribers: true } });
