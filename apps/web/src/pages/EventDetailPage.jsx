@@ -2,11 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { getStoredUserId, getStoredUserRole } from '../hooks/useAuth.js';
 import LogoutButton from '../components/LogoutButton.jsx';
-import { useGetEvent, useUpdateEvent } from '../hooks/useEvents.js';
+import { useGetEvent, useUpdateEvent, useDuplicateEvent } from '../hooks/useEvents.js';
 import RemindersTab from './RemindersTab.jsx';
 import SubscribersTab from './SubscribersTab.jsx';
 import AccessTab from './AccessTab.jsx';
 import ReportsTab from './ReportsTab.jsx';
+import EventFormModal from '../components/EventFormModal.jsx';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -93,6 +94,9 @@ export default function EventDetailPage() {
 
   const { data: event, isLoading, isError, error } = useGetEvent(id);
   const update = useUpdateEvent();
+  const duplicate = useDuplicateEvent();
+  const [showDuplicate, setShowDuplicate] = useState(false);
+  const [duplicateNotice, setDuplicateNotice] = useState(null);
 
   // Form state (owner edit)
   const [subject,     setSubject]   = useState('');
@@ -157,6 +161,9 @@ export default function EventDetailPage() {
   // OWNER and CONTRIBUTOR can create/edit reminders; READER and unauthenticated visitors cannot
   const eventRole = isOwner ? 'OWNER' : (event.myRole ?? null); // API may supply myRole for non-owners
   const canWrite  = event.status === 'ACTIVE' && (isOwner || eventRole === 'CONTRIBUTOR');
+  // Duplicating doesn't modify the original, so it's allowed regardless of
+  // the original event's status -- only the role check from canWrite applies.
+  const canDuplicate = isOwner || eventRole === 'CONTRIBUTOR';
   const roleLabel = isOwner ? 'Owner' : 'Shared';
 
   // ── Save handler ──────────────────────────────────────────────────────────
@@ -182,6 +189,16 @@ export default function EventDetailPage() {
         err?.response?.data?.error?.message ?? err?.message ?? 'Failed to save event.'
       );
     }
+  }
+
+  async function handleDuplicate(data) {
+    const result = await duplicate.mutateAsync({ id, ...data });
+    const skipped = result.skippedReminders ?? [];
+    if (skipped.length > 0) {
+      const reasons = skipped.map(s => `"${s.subjectTemplate}" (${s.reason})`).join('; ');
+      setDuplicateNotice(`Duplicated, but ${skipped.length} reminder${skipped.length > 1 ? 's' : ''} could not be carried over: ${reasons}`);
+    }
+    navigate(`/events/${result.event.id}`);
   }
 
   // ── Render ────────────────────────────────────────────────────────────────
@@ -216,12 +233,40 @@ export default function EventDetailPage() {
           </div>
         </div>
 
+        {duplicateNotice && (
+          <div
+            role="status"
+            className="mb-4 flex items-start justify-between gap-3 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-800 ring-1 ring-amber-200"
+          >
+            <span>{duplicateNotice}</span>
+            <button
+              type="button"
+              onClick={() => setDuplicateNotice(null)}
+              aria-label="Dismiss"
+              className="shrink-0 font-semibold text-amber-800 hover:text-amber-900"
+            >
+              ×
+            </button>
+          </div>
+        )}
+
         <div className="rounded-xl bg-white shadow">
           {/* Tab bar */}
           <div className="border-b border-gray-200 px-6 pt-6">
-            <h1 className="text-xl font-bold tracking-tight text-gray-900 mb-4">
-              Event details
-            </h1>
+            <div className="flex items-center justify-between mb-4">
+              <h1 className="text-xl font-bold tracking-tight text-gray-900">
+                Event details
+              </h1>
+              {canDuplicate && (
+                <button
+                  type="button"
+                  onClick={() => setShowDuplicate(true)}
+                  className="rounded-md px-3 py-1.5 text-sm font-medium text-indigo-600 ring-1 ring-inset ring-indigo-200 hover:bg-indigo-50"
+                >
+                  Duplicate
+                </button>
+              )}
+            </div>
             <nav className="-mb-px flex gap-6" aria-label="Event tabs">
               {[
                 { key: 'details',     label: 'Details' },
@@ -397,6 +442,22 @@ export default function EventDetailPage() {
           </div>{/* end p-6 */}
         </div>
       </div>
+
+      {showDuplicate && (
+        <EventFormModal
+          title="Duplicate event"
+          submitLabel="Duplicate event"
+          submittingLabel="Duplicating…"
+          initialValues={{
+            subject: event.subject,
+            description: event.description,
+            location: event.location,
+            eventTimezone: event.eventTimezone,
+          }}
+          onClose={() => setShowDuplicate(false)}
+          onSubmit={handleDuplicate}
+        />
+      )}
     </div>
   );
 }

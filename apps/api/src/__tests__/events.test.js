@@ -76,4 +76,49 @@ describe('Events API', () => {
     const g2 = await request(baseUrl).get(`/api/v1/events/${eventId}`).set('Authorization', `Bearer ${token}`).set('Accept', 'application/json');
     expect(g2.status).toBe(404);
   }, 30000);
+
+  test('GET /events/:id reports the caller\'s own event role (myRole) for non-owners', async () => {
+    const suffix = `${Date.now() % 100000}-w${WORKER_ID}-myrole`;
+    const ownerEmail = `evowner+${suffix}@example.com`;
+    const contribEmail = `evcontrib+${suffix}@example.com`;
+    const readerEmail = `evreader+${suffix}@example.com`;
+    const pw = 'Password01';
+
+    const prisma = new PrismaClient();
+    let ownerId, contribId, readerId, ownerToken, contribToken, readerToken;
+    try {
+      for (const [email, setUserId, setToken] of [
+        [ownerEmail, v => (ownerId = v), v => (ownerToken = v)],
+        [contribEmail, v => (contribId = v), v => (contribToken = v)],
+        [readerEmail, v => (readerId = v), v => (readerToken = v)],
+      ]) {
+        await request(baseUrl).post('/api/v1/auth/register')
+          .send({ firstname: 'Ev', lastname: 'Role', email, password: pw, timezone: 'UTC' })
+          .set('Accept', 'application/json');
+        const rec = await prisma.user.findUnique({ where: { email } });
+        await prisma.user.update({ where: { id: rec.id }, data: { emailVerified: true, emailVerifiedAt: new Date() } });
+        setUserId(rec.id);
+        setToken(jwt.sign({ sub: rec.id, role: 'user' }, process.env.JWT_SECRET, { expiresIn: '7d' }));
+      }
+    } finally { await prisma.$disconnect(); }
+
+    const dt = new Date(Date.now() + 3600 * 1000).toISOString();
+    const create = await request(baseUrl).post('/api/v1/events').set('Authorization', `Bearer ${ownerToken}`)
+      .send({ subject: 'MyRole Event', eventDatetime: dt, eventTimezone: 'UTC' }).set('Accept', 'application/json');
+    const eventId = create.body.data.event.id;
+
+    await request(baseUrl).post(`/api/v1/events/${eventId}/access`).set('Authorization', `Bearer ${ownerToken}`)
+      .send({ userId: contribId, role: 'CONTRIBUTOR' });
+    await request(baseUrl).post(`/api/v1/events/${eventId}/access`).set('Authorization', `Bearer ${ownerToken}`)
+      .send({ userId: readerId, role: 'READER' });
+
+    const asOwner = await request(baseUrl).get(`/api/v1/events/${eventId}`).set('Authorization', `Bearer ${ownerToken}`);
+    expect(asOwner.body.data.event.myRole).toBeNull();
+
+    const asContrib = await request(baseUrl).get(`/api/v1/events/${eventId}`).set('Authorization', `Bearer ${contribToken}`);
+    expect(asContrib.body.data.event.myRole).toBe('CONTRIBUTOR');
+
+    const asReader = await request(baseUrl).get(`/api/v1/events/${eventId}`).set('Authorization', `Bearer ${readerToken}`);
+    expect(asReader.body.data.event.myRole).toBe('READER');
+  }, 30000);
 });

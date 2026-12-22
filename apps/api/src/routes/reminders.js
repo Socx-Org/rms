@@ -14,7 +14,7 @@ import {
 export const remindersRouter = Router();
 
 const MAX_REMINDERS = 5;
-const MIN_LEAD_MS   = 5 * 60 * 1000; // 5 minutes
+export const MIN_LEAD_MS = 5 * 60 * 1000; // 5 minutes -- also used by events.js's /duplicate route
 
 const VALID_RECURRENCE = new Set([
   'never', 'hourly', 'daily', 'weekdays', 'weekends', 'weekly',
