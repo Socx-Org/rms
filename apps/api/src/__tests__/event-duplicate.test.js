@@ -208,6 +208,43 @@ describe('POST /events/:id/duplicate', () => {
     expect(dup.body.data.event.location).toBe('');
   }, 30000);
 
+  test('preserves a contact\'s INACTIVE status rather than reactivating it', async () => {
+    const suffix = `${Date.now() % 100000}-w${WORKER_ID}-inactivecontact`;
+    const { token } = await createVerifiedUser(suffix);
+    const original = await createEvent(token, 48);
+
+    const subResp = await createSubscriber(token, original.id, {
+      contacts: [
+        { channel: 'email', contact_value: `active-${suffix}@example.com`, is_primary: true },
+        { channel: 'email', contact_value: `disabled-${suffix}@example.com`, is_primary: false },
+      ],
+    });
+    const subId = subResp.body.data.subscriber.id;
+    const inactiveContactId = subResp.body.data.subscriber.contacts
+      .find(c => c.contactValue === `disabled-${suffix}@example.com`).id;
+
+    // An event manager deliberately disables this one contact method.
+    const patch = await request(baseUrl)
+      .patch(`/api/v1/events/${original.id}/subscribers/${subId}/contacts/${inactiveContactId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ status: 'inactive' });
+    expect(patch.status).toBe(200);
+    expect(patch.body.data.contact.status).toBe('INACTIVE');
+
+    const dup = await request(baseUrl)
+      .post(`/api/v1/events/${original.id}/duplicate`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ eventDatetime: new Date(Date.now() + 240 * 3600 * 1000).toISOString() })
+      .set('Accept', 'application/json');
+
+    expect(dup.status).toBe(201);
+    const newContacts = dup.body.data.event.subscribers[0].contacts;
+    const newActive = newContacts.find(c => c.contactValue === `active-${suffix}@example.com`);
+    const newInactive = newContacts.find(c => c.contactValue === `disabled-${suffix}@example.com`);
+    expect(newActive.status).toBe('ACTIVE');
+    expect(newInactive.status).toBe('INACTIVE');
+  }, 30000);
+
   test('preserves an unsubscribed subscriber\'s status rather than resetting it', async () => {
     const suffix = `${Date.now() % 100000}-w${WORKER_ID}-unsub`;
     const { token } = await createVerifiedUser(suffix);
@@ -416,6 +453,29 @@ describe('POST /events/:id/duplicate', () => {
       .set('Authorization', `Bearer ${token}`)
       .set('Accept', 'application/json');
     expect(get.status).toBe(404);
+  }, 30000);
+
+  test('the duplicate endpoint itself has no status restriction, even for ARCHIVED -- only the detail-page view does', async () => {
+    const suffix = `${Date.now() % 100000}-w${WORKER_ID}-archdup`;
+    const { token } = await createVerifiedUser(suffix);
+    const original = await createEvent(token, 48);
+    const del = await request(baseUrl)
+      .delete(`/api/v1/events/${original.id}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(del.status).toBe(200);
+
+    // A caller who already knows the id (an admin, or a direct API/tooling
+    // call) can still duplicate an archived event -- the endpoint deliberately
+    // carries no status check. Ordinary non-admin users just can't discover
+    // this path through the UI, because they can't load an archived event's
+    // page at all (soft-delete semantics, see the test above).
+    const dup = await request(baseUrl)
+      .post(`/api/v1/events/${original.id}/duplicate`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ eventDatetime: new Date(Date.now() + 240 * 3600 * 1000).toISOString() })
+      .set('Accept', 'application/json');
+    expect(dup.status).toBe(201);
+    expect(dup.body.data.event.status).toBe('ACTIVE');
   }, 30000);
 
   test('duplicate is owned by the duplicating user, even if they are not the original owner', async () => {

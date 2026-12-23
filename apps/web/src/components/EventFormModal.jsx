@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { localInputToIso } from '../lib/datetime.js';
 
 /**
  * Shared event create/duplicate form. `initialValues` pre-fills
@@ -37,7 +38,9 @@ export default function EventFormModal({
     try {
       await onSubmit({
         subject: subject.trim(),
-        eventDatetime: new Date(datetime).toISOString(),
+        // The input is a bare wall-clock string ("2026-12-31T09:00") --
+        // interpret it as being in the selected timezone, not the browser's.
+        eventDatetime: localInputToIso(datetime, timezone),
         eventTimezone: timezone,
         // Sent as real strings (not `|| undefined`) so clearing a pre-filled
         // field in the duplicate form actually clears it -- the duplicate

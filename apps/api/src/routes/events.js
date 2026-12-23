@@ -91,15 +91,14 @@ eventsRouter.post('/:id/duplicate', authenticate, requireEventRole('OWNER', 'CON
 					createdById: req.user.id,
 					reminders: { create: reminderCreates },
 					subscribers: {
-						// Subscription status (active/unsubscribed) carries over --
-						// an opt-out shouldn't be silently undone by duplicating the
-						// event. Dispatch/report history does NOT carry over: it's
-						// scoped to actual send attempts against the original event,
-						// which the new event has none of yet. Same reasoning for
-						// each contact's own status -- it reflects delivery history
-						// (e.g. a bounce) tied to the original event, not a lasting
-						// property of the contact itself, so new contacts default to
-						// ACTIVE rather than copying the old status.
+						// Subscription status (active/unsubscribed) and each contact's
+						// own status (active/inactive) both carry over -- either could
+						// reflect a deliberate choice by the event manager (an opt-out,
+						// or disabling one specific bad contact method) rather than
+						// just automated delivery history, and duplicating must not
+						// silently undo that. Dispatch/report history does NOT carry
+						// over: it's scoped to actual send attempts against the
+						// original event, which the new event has none of yet.
 						create: original.subscribers.map(s => ({
 							userId: s.userId,
 							firstname: s.firstname,
@@ -112,6 +111,7 @@ eventsRouter.post('/:id/duplicate', authenticate, requireEventRole('OWNER', 'CON
 									contactValue: c.contactValue,
 									isPrimary: c.isPrimary,
 									label: c.label,
+									status: c.status,
 								})),
 							},
 						})),

@@ -186,6 +186,22 @@ test.describe('Event detail page — edit form (owner, ACTIVE)', () => {
   });
 });
 
+test.describe('Event detail page — edit form (contributor, ACTIVE)', () => {
+  test('a CONTRIBUTOR also sees the editable form, not read-only', async ({ page }) => {
+    await setup(page, { event: makeEvent({ ownerId: 'other-user-456', myRole: 'CONTRIBUTOR' }) });
+    await page.goto(`/events/${EVENT_ID}`);
+    await expect(page.getByRole('form', { name: /edit event/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /save changes/i })).toBeVisible();
+  });
+
+  test('a READER still sees the read-only view, not the editable form', async ({ page }) => {
+    await setup(page, { event: makeEvent({ ownerId: 'other-user-456', myRole: 'READER' }) });
+    await page.goto(`/events/${EVENT_ID}`);
+    await expect(page.getByRole('form', { name: /edit event/i })).not.toBeVisible();
+    await expect(page.getByRole('button', { name: /save changes/i })).not.toBeVisible();
+  });
+});
+
 test.describe('Event detail page — read-only view', () => {
   test('shows read-only view for non-owner (shared event)', async ({ page }) => {
     await setup(page, { event: makeEvent({ ownerId: 'other-user-456' }) });

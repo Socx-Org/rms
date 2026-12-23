@@ -8,6 +8,7 @@ import SubscribersTab from './SubscribersTab.jsx';
 import AccessTab from './AccessTab.jsx';
 import ReportsTab from './ReportsTab.jsx';
 import EventFormModal from '../components/EventFormModal.jsx';
+import { localInputToIso } from '../lib/datetime.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -157,9 +158,11 @@ export default function EventDetailPage() {
   if (!event) return null;
 
   const isOwner   = isSysAdmin || event.ownerId === userId;
-  const canEdit   = isOwner && event.status === 'ACTIVE';
-  // OWNER and CONTRIBUTOR can create/edit reminders; READER and unauthenticated visitors cannot
+  // OWNER and CONTRIBUTOR can edit event details and create/edit reminders;
+  // READER and unauthenticated visitors cannot. PATCH /events/:id itself
+  // already allows CONTRIBUTOR (requireEventRole('OWNER', 'CONTRIBUTOR')).
   const eventRole = isOwner ? 'OWNER' : (event.myRole ?? null); // API may supply myRole for non-owners
+  const canEdit   = (isOwner || eventRole === 'CONTRIBUTOR') && event.status === 'ACTIVE';
   const canWrite  = event.status === 'ACTIVE' && (isOwner || eventRole === 'CONTRIBUTOR');
   // Duplicating doesn't modify the original, so it's allowed regardless of
   // the original event's status -- only the role check from canWrite applies.
@@ -178,7 +181,9 @@ export default function EventDetailPage() {
       await update.mutateAsync({
         id,
         subject:       subject.trim(),
-        eventDatetime: new Date(datetime).toISOString(),
+        // Same pre-existing bug fixed in EventFormModal.jsx: interpret the
+        // wall-clock input in the selected timezone, not the browser's.
+        eventDatetime: localInputToIso(datetime, timezone || 'UTC'),
         eventTimezone: timezone || 'UTC',
         location:      location.trim() || undefined,
         description:   description.trim() || undefined,

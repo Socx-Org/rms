@@ -208,3 +208,38 @@ test.describe('Event duplication', () => {
     await expect(page.getByRole('dialog')).not.toBeVisible();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Timezone-aware date conversion -- the browser's own local timezone must
+// not affect what instant gets submitted; only the event's own timezone
+// (pre-filled from the original) does.
+// ---------------------------------------------------------------------------
+
+test.describe('Event duplication — timezone handling', () => {
+  test.use({ timezoneId: 'America/New_York' }); // deliberately different from the event's own Asia/Tokyo
+
+  test('submits the UTC instant for the event\'s own timezone, not the browser\'s', async ({ page }) => {
+    let capturedBody = null;
+    await setup(page, {
+      event: makeEvent({ eventTimezone: 'Asia/Tokyo' }),
+      duplicateResponse: successBody(),
+    });
+    await page.route(`**/api/v1/events/${EVENT_ID}/duplicate`, async (route) => {
+      capturedBody = JSON.parse(route.request().postData() ?? '{}');
+      await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(successBody()) });
+    });
+
+    await page.goto(`/events/${EVENT_ID}`);
+    await page.getByRole('button', { name: 'Duplicate' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByLabel('Timezone')).toHaveValue('Asia/Tokyo');
+    // Typed as 09:00 -- intended to mean 09:00 in Tokyo, not 09:00 in the
+    // browser's forced America/New_York.
+    await dialog.getByLabel('Date & time').fill('2026-12-31T09:00');
+    await page.getByRole('button', { name: 'Duplicate event' }).click();
+
+    await expect(page).toHaveURL(new RegExp(`/events/${NEW_EVENT_ID}$`));
+    // 09:00 JST (UTC+9) = 00:00 UTC the same day.
+    expect(capturedBody.eventDatetime).toBe('2026-12-31T00:00:00.000Z');
+  });
+});
