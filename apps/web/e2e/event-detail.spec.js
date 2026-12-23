@@ -245,6 +245,20 @@ test.describe('Event detail page — save validation', () => {
     await page.getByRole('button', { name: /save changes/i }).click();
     await expect(page.getByRole('alert')).toContainText(/date.*time is required/i);
   });
+
+  test('shows error when timezone is invalid, instead of silently falling back to the browser\'s', async ({ page }) => {
+    let patchMade = false;
+    await setup(page, { patchBody: { success: true, data: { event: makeEvent() }, error: null } });
+    await page.route(`**/api/v1/events/${EVENT_ID}`, async (route) => {
+      if (route.request().method() === 'PATCH') { patchMade = true; }
+      return route.fallback();
+    });
+    await page.goto(`/events/${EVENT_ID}`);
+    await page.getByLabel(/^timezone/i).fill('Not/AZone');
+    await page.getByRole('button', { name: /save changes/i }).click();
+    await expect(page.getByRole('alert')).toContainText(/not a valid timezone/i);
+    expect(patchMade).toBe(false);
+  });
 });
 
 // ---------------------------------------------------------------------------

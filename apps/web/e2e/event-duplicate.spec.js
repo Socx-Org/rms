@@ -242,4 +242,24 @@ test.describe('Event duplication — timezone handling', () => {
     // 09:00 JST (UTC+9) = 00:00 UTC the same day.
     expect(capturedBody.eventDatetime).toBe('2026-12-31T00:00:00.000Z');
   });
+
+  test('rejects an invalid timezone instead of silently falling back to the browser\'s', async ({ page }) => {
+    let requestMade = false;
+    await setup(page);
+    await page.route(`**/api/v1/events/${EVENT_ID}/duplicate`, async (route) => {
+      requestMade = true;
+      await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(successBody()) });
+    });
+
+    await page.goto(`/events/${EVENT_ID}`);
+    await page.getByRole('button', { name: 'Duplicate' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Timezone').fill('Not/AZone');
+    await dialog.getByLabel('Date & time').fill('2026-12-31T09:00');
+    await page.getByRole('button', { name: 'Duplicate event' }).click();
+
+    await expect(page.getByText(/not a valid timezone/i)).toBeVisible();
+    expect(requestMade).toBe(false);
+    await expect(dialog).toBeVisible(); // modal stays open, did not navigate away
+  });
 });
