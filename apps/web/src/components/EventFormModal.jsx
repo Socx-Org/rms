@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { localInputToIso, isValidTimezone } from '../lib/datetime.js';
+import { localInputToIso, isValidTimezone, isExistingLocalTime } from '../lib/datetime.js';
 
 /**
  * Shared event create/duplicate form. `initialValues` pre-fills
@@ -34,6 +34,7 @@ export default function EventFormModal({
     if (!subject.trim()) { setError('Subject is required.'); return; }
     if (!datetime)        { setError('Date & time is required.'); return; }
     if (!isValidTimezone(timezone)) { setError(`"${timezone}" is not a valid timezone (e.g. "Europe/Berlin").`); return; }
+    if (!isExistingLocalTime(datetime, timezone)) { setError(`"${datetime}" does not exist in the ${timezone} timezone (likely a daylight-saving clock change) -- please choose a different time.`); return; }
 
     setSaving(true);
     try {

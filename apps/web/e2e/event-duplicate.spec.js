@@ -262,4 +262,25 @@ test.describe('Event duplication — timezone handling', () => {
     expect(requestMade).toBe(false);
     await expect(dialog).toBeVisible(); // modal stays open, did not navigate away
   });
+
+  test('rejects a local time that does not exist (DST spring-forward gap)', async ({ page }) => {
+    let requestMade = false;
+    await setup(page, { event: makeEvent({ eventTimezone: 'America/New_York' }) });
+    await page.route(`**/api/v1/events/${EVENT_ID}/duplicate`, async (route) => {
+      requestMade = true;
+      await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(successBody()) });
+    });
+
+    await page.goto(`/events/${EVENT_ID}`);
+    await page.getByRole('button', { name: 'Duplicate' }).click();
+    const dialog = page.getByRole('dialog');
+    // 2026-03-08 02:00-02:59 never happens in America/New_York -- clocks
+    // jump straight from 01:59 to 03:00.
+    await dialog.getByLabel('Date & time').fill('2026-03-08T02:30');
+    await page.getByRole('button', { name: 'Duplicate event' }).click();
+
+    await expect(page.getByText(/does not exist/i)).toBeVisible();
+    expect(requestMade).toBe(false);
+    await expect(dialog).toBeVisible();
+  });
 });

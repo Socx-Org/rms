@@ -259,6 +259,22 @@ test.describe('Event detail page — save validation', () => {
     await expect(page.getByRole('alert')).toContainText(/not a valid timezone/i);
     expect(patchMade).toBe(false);
   });
+
+  test('shows error when the chosen local time falls in a DST spring-forward gap', async ({ page }) => {
+    let patchMade = false;
+    await setup(page, { patchBody: { success: true, data: { event: makeEvent() }, error: null } });
+    await page.route(`**/api/v1/events/${EVENT_ID}`, async (route) => {
+      if (route.request().method() === 'PATCH') { patchMade = true; }
+      return route.fallback();
+    });
+    await page.goto(`/events/${EVENT_ID}`);
+    await page.getByLabel(/^timezone/i).fill('America/New_York');
+    // 2026-03-08 02:00-02:59 never happens in America/New_York.
+    await page.getByLabel(/date.*time/i).fill('2026-03-08T02:30');
+    await page.getByRole('button', { name: /save changes/i }).click();
+    await expect(page.getByRole('alert')).toContainText(/does not exist/i);
+    expect(patchMade).toBe(false);
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -8,7 +8,7 @@ import SubscribersTab from './SubscribersTab.jsx';
 import AccessTab from './AccessTab.jsx';
 import ReportsTab from './ReportsTab.jsx';
 import EventFormModal from '../components/EventFormModal.jsx';
-import { localInputToIso, isValidTimezone } from '../lib/datetime.js';
+import { localInputToIso, isValidTimezone, isExistingLocalTime } from '../lib/datetime.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -178,6 +178,7 @@ export default function EventDetailPage() {
     if (!subject.trim()) { setFormError('Subject is required.'); return; }
     if (!datetime)       { setFormError('Date & time is required.'); return; }
     if (!isValidTimezone(timezone || 'UTC')) { setFormError(`"${timezone}" is not a valid timezone (e.g. "Europe/Berlin").`); return; }
+    if (!isExistingLocalTime(datetime, timezone || 'UTC')) { setFormError(`"${datetime}" does not exist in the ${timezone} timezone (likely a daylight-saving clock change) -- please choose a different time.`); return; }
     try {
       await update.mutateAsync({
         id,
