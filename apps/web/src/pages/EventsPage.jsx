@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { getStoredUserId } from '../hooks/useAuth.js';
 import { useListEvents, useCreateEvent, useCancelEvent } from '../hooks/useEvents.js';
 import LogoutButton from '../components/LogoutButton.jsx';
+import EventFormModal from '../components/EventFormModal.jsx';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -71,159 +72,6 @@ function FilterPill({ active, onClick, children }) {
     >
       {children}
     </button>
-  );
-}
-
-// ── Create event modal ────────────────────────────────────────────────────────
-
-function CreateEventModal({ onClose, onCreate }) {
-  const [subject, setSubject]       = useState('');
-  const [datetime, setDatetime]     = useState('');
-  const [timezone, setTimezone]     = useState(() =>
-    Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-  );
-  const [location, setLocation]     = useState('');
-  const [description, setDesc]      = useState('');
-  const [error, setError]           = useState(null);
-  const [saving, setSaving]         = useState(false);
-  const firstRef                    = useRef(null);
-
-  useEffect(() => { firstRef.current?.focus(); }, []);
-
-  async function handleSubmit(e) {
-    e.preventDefault();
-    setError(null);
-    if (!subject.trim()) { setError('Subject is required.'); return; }
-    if (!datetime)        { setError('Date & time is required.'); return; }
-
-    setSaving(true);
-    try {
-      await onCreate({
-        subject: subject.trim(),
-        eventDatetime: new Date(datetime).toISOString(),
-        eventTimezone: timezone,
-        location:      location.trim() || undefined,
-        description:   description.trim() || undefined,
-      });
-      onClose();
-    } catch (err) {
-      setError(
-        err?.response?.data?.error?.message ?? err?.message ?? 'Failed to create event.'
-      );
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="create-event-heading"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
-    >
-      <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
-        <h2 id="create-event-heading" className="text-base font-semibold text-gray-900 mb-4">
-          Create event
-        </h2>
-
-        {error && (
-          <div role="alert" className="mb-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700 ring-1 ring-red-200">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          <div>
-            <label htmlFor="ev-subject" className="block text-sm font-medium text-gray-700 mb-1">
-              Subject <span aria-hidden className="text-red-500">*</span>
-            </label>
-            <input
-              ref={firstRef}
-              id="ev-subject"
-              type="text"
-              value={subject}
-              onChange={e => setSubject(e.target.value)}
-              placeholder="e.g. Annual team meeting"
-              className="block w-full rounded-md border-0 px-3 py-2 text-sm text-gray-900 outline outline-1 -outline-offset-1 outline-gray-300 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="ev-datetime" className="block text-sm font-medium text-gray-700 mb-1">
-              Date &amp; time <span aria-hidden className="text-red-500">*</span>
-            </label>
-            <input
-              id="ev-datetime"
-              type="datetime-local"
-              value={datetime}
-              onChange={e => setDatetime(e.target.value)}
-              className="block w-full rounded-md border-0 px-3 py-2 text-sm text-gray-900 outline outline-1 -outline-offset-1 outline-gray-300 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="ev-timezone" className="block text-sm font-medium text-gray-700 mb-1">
-              Timezone
-            </label>
-            <input
-              id="ev-timezone"
-              type="text"
-              value={timezone}
-              onChange={e => setTimezone(e.target.value)}
-              placeholder="e.g. Europe/Berlin"
-              className="block w-full rounded-md border-0 px-3 py-2 text-sm text-gray-900 outline outline-1 -outline-offset-1 outline-gray-300 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="ev-location" className="block text-sm font-medium text-gray-700 mb-1">
-              Location
-            </label>
-            <input
-              id="ev-location"
-              type="text"
-              value={location}
-              onChange={e => setLocation(e.target.value)}
-              placeholder="e.g. Conference Room B"
-              className="block w-full rounded-md border-0 px-3 py-2 text-sm text-gray-900 outline outline-1 -outline-offset-1 outline-gray-300 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="ev-description" className="block text-sm font-medium text-gray-700 mb-1">
-              Description
-            </label>
-            <textarea
-              id="ev-description"
-              rows={3}
-              value={description}
-              onChange={e => setDesc(e.target.value)}
-              placeholder="Optional details…"
-              className="block w-full rounded-md border-0 px-3 py-2 text-sm text-gray-900 outline outline-1 -outline-offset-1 outline-gray-300 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 resize-none"
-            />
-          </div>
-
-          <div className="flex justify-end gap-3 pt-1">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-md px-4 py-2 text-sm font-medium text-gray-700 bg-white ring-1 ring-inset ring-gray-300 hover:bg-gray-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              aria-label="Create event"
-              className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500 disabled:opacity-60"
-            >
-              {saving ? 'Creating…' : 'Create event'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
   );
 }
 
@@ -340,9 +188,9 @@ export default function EventsPage() {
   return (
     <div className="min-h-screen bg-gray-50 py-12 sm:px-6 lg:px-8">
       {showCreate && (
-        <CreateEventModal
+        <EventFormModal
           onClose={() => setShowCreate(false)}
-          onCreate={handleCreate}
+          onSubmit={handleCreate}
         />
       )}
       {cancelTarget && (

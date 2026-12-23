@@ -45,6 +45,15 @@ export function useUpdateEvent() {
   });
 }
 
+export function useDuplicateEvent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...data }) =>
+      api.post(`/events/${id}/duplicate`, data).then(r => r.data.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['events'] }),
+  });
+}
+
 export function useCancelEvent() {
   const qc = useQueryClient();
   return useMutation({

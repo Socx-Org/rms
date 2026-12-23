@@ -3,6 +3,7 @@ import { authenticate, requireEventRole } from '../middleware/auth.js';
 import { prisma } from '../utils/prisma.js';
 import { ok, created, fail, notFound, forbidden } from '../utils/response.js';
 import { writeAudit, getIp } from '../utils/audit.js';
+import { MIN_LEAD_MS } from './reminders.js';
 
 export const eventsRouter = Router();
 
@@ -27,6 +28,101 @@ eventsRouter.post('/', authenticate, async (req, res, next) => {
 
 		writeAudit({ actorId: req.user.id, actorEmail: req.user.email, action: 'CREATE', entityType: 'EVENT', entityId: event.id, entitySummary: event.subject, ipAddress: getIp(req) });
 		return created(res, { event });
+	} catch (e) { next(e); }
+});
+
+// POST /events/:id/duplicate — copy an event's details, reminders, and subscribers
+// onto a new event at a new date. Allowed on any original event status
+// (duplicating doesn't touch the original); contributor+ to match the
+// permission already required to create reminders/subscribers directly.
+eventsRouter.post('/:id/duplicate', authenticate, requireEventRole('OWNER', 'CONTRIBUTOR'), async (req, res, next) => {
+	try {
+		const { id } = req.params;
+		const { eventDatetime, eventTimezone, subject, description, location } = req.body || {};
+		if (!eventDatetime) return fail(res, 'INVALID_PAYLOAD', 'eventDatetime is required.', 400);
+
+		const newDatetime = new Date(eventDatetime);
+		if (isNaN(newDatetime.getTime())) return fail(res, 'INVALID_PAYLOAD', 'eventDatetime must be a valid ISO 8601 datetime.', 400);
+
+		const original = await prisma.event.findUnique({
+			where: { id },
+			include: { reminders: true, subscribers: { include: { contacts: true } } },
+		});
+		if (!original) return notFound(res, 'Event not found.');
+
+		// Preserve each reminder's lead time (how long before the event it fires)
+		// relative to the new date, rather than copying the literal old
+		// timestamp -- which would almost always already be in the past.
+		const skippedReminders = [];
+		const reminderCreates = [];
+		for (const r of original.reminders) {
+			const leadMs = r.remindAt.getTime() - original.eventDatetime.getTime();
+			const newRemindAt = new Date(newDatetime.getTime() + leadMs);
+			if (newRemindAt.getTime() < Date.now() + MIN_LEAD_MS) {
+				skippedReminders.push({ id: r.id, subjectTemplate: r.subjectTemplate, reason: 'Would be less than 5 minutes in the future at the new date.' });
+				continue;
+			}
+			if (newRemindAt >= newDatetime) {
+				skippedReminders.push({ id: r.id, subjectTemplate: r.subjectTemplate, reason: 'Would fall on or after the new event date.' });
+				continue;
+			}
+			reminderCreates.push({
+				remindAt: newRemindAt,
+				subjectTemplate: r.subjectTemplate,
+				bodyTemplate: r.bodyTemplate,
+				channels: r.channels,
+				recurrence: r.recurrence,
+			});
+		}
+
+		const newEvent = await prisma.$transaction(async (tx) => {
+			return tx.event.create({
+				data: {
+					// The duplicate form is a genuinely editable, pre-filled copy of
+					// the original -- an edit the user makes to subject/description/
+					// location before submitting must take effect, not be silently
+					// discarded in favour of the original's values.
+					subject: typeof subject === 'string' && subject.trim() ? subject.trim() : original.subject,
+					description: typeof description === 'string' ? description : original.description,
+					eventDatetime: newDatetime,
+					eventTimezone: eventTimezone || original.eventTimezone,
+					location: typeof location === 'string' ? location : original.location,
+					ownerId: req.user.id,
+					createdById: req.user.id,
+					reminders: { create: reminderCreates },
+					subscribers: {
+						// Subscription status (active/unsubscribed) and each contact's
+						// own status (active/inactive) both carry over -- either could
+						// reflect a deliberate choice by the event manager (an opt-out,
+						// or disabling one specific bad contact method) rather than
+						// just automated delivery history, and duplicating must not
+						// silently undo that. Dispatch/report history does NOT carry
+						// over: it's scoped to actual send attempts against the
+						// original event, which the new event has none of yet.
+						create: original.subscribers.map(s => ({
+							userId: s.userId,
+							firstname: s.firstname,
+							lastname: s.lastname,
+							timezone: s.timezone,
+							status: s.status,
+							contacts: {
+								create: s.contacts.map(c => ({
+									channel: c.channel,
+									contactValue: c.contactValue,
+									isPrimary: c.isPrimary,
+									label: c.label,
+									status: c.status,
+								})),
+							},
+						})),
+					},
+				},
+				include: { reminders: true, subscribers: { include: { contacts: true } } },
+			});
+		});
+
+		writeAudit({ actorId: req.user.id, actorEmail: req.user.email, action: 'CREATE', entityType: 'EVENT', entityId: newEvent.id, entitySummary: `${newEvent.subject} (duplicated from ${original.subject})`, ipAddress: getIp(req) });
+		return created(res, { event: newEvent, skippedReminders });
 	} catch (e) { next(e); }
 });
 
@@ -74,13 +170,28 @@ eventsRouter.get('/:id', authenticate, requireEventRole('OWNER', 'CONTRIBUTOR', 
 		const event = await prisma.event.findUnique({ where: { id } });
 		if (!event) return notFound(res, 'Event not found.');
 
-		// If event not active, non-admins should see 404
+		// ARCHIVED is soft-delete (DELETE /events/:id); non-admins should see
+		// 404 for it, same as a deleted resource. CANCELLED is just a status
+		// flag on a still-visible event -- its owner/contributor/reader (the
+		// only people who get past requireEventRole above) should still be
+		// able to see it, e.g. to view why it was cancelled or duplicate it.
 		const callerRole2 = String(req.user.systemRole).toLowerCase();
-		if (String(event.status).toLowerCase() !== 'active' && callerRole2 !== 'system_admin' && callerRole2 !== 'super_admin')
+		if (String(event.status).toLowerCase() === 'archived' && callerRole2 !== 'system_admin' && callerRole2 !== 'super_admin')
 			return notFound(res, 'Event not found.');
 
 		const ev = await prisma.event.findUnique({ where: { id }, include: { reminders: true, subscribers: true } });
-		return ok(res, { event: ev });
+
+		// The frontend needs the caller's own event role (not just "did
+		// requireEventRole let the request through") to decide what to show a
+		// non-owner -- e.g. a CONTRIBUTOR vs. a READER. Owners don't need this;
+		// they're already identified via ownerId.
+		let myRole = null;
+		if (ev.ownerId !== req.user.id) {
+			const access = await prisma.eventAccess.findUnique({ where: { eventId_userId: { eventId: id, userId: req.user.id } } });
+			myRole = access ? access.role : null;
+		}
+
+		return ok(res, { event: { ...ev, myRole } });
 	} catch (e) { next(e); }
 });
 

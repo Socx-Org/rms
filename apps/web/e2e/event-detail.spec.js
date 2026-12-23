@@ -186,6 +186,22 @@ test.describe('Event detail page — edit form (owner, ACTIVE)', () => {
   });
 });
 
+test.describe('Event detail page — edit form (contributor, ACTIVE)', () => {
+  test('a CONTRIBUTOR also sees the editable form, not read-only', async ({ page }) => {
+    await setup(page, { event: makeEvent({ ownerId: 'other-user-456', myRole: 'CONTRIBUTOR' }) });
+    await page.goto(`/events/${EVENT_ID}`);
+    await expect(page.getByRole('form', { name: /edit event/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /save changes/i })).toBeVisible();
+  });
+
+  test('a READER still sees the read-only view, not the editable form', async ({ page }) => {
+    await setup(page, { event: makeEvent({ ownerId: 'other-user-456', myRole: 'READER' }) });
+    await page.goto(`/events/${EVENT_ID}`);
+    await expect(page.getByRole('form', { name: /edit event/i })).not.toBeVisible();
+    await expect(page.getByRole('button', { name: /save changes/i })).not.toBeVisible();
+  });
+});
+
 test.describe('Event detail page — read-only view', () => {
   test('shows read-only view for non-owner (shared event)', async ({ page }) => {
     await setup(page, { event: makeEvent({ ownerId: 'other-user-456' }) });
@@ -228,6 +244,36 @@ test.describe('Event detail page — save validation', () => {
     await page.getByLabel(/date.*time/i).fill('');
     await page.getByRole('button', { name: /save changes/i }).click();
     await expect(page.getByRole('alert')).toContainText(/date.*time is required/i);
+  });
+
+  test('shows error when timezone is invalid, instead of silently falling back to the browser\'s', async ({ page }) => {
+    let patchMade = false;
+    await setup(page, { patchBody: { success: true, data: { event: makeEvent() }, error: null } });
+    await page.route(`**/api/v1/events/${EVENT_ID}`, async (route) => {
+      if (route.request().method() === 'PATCH') { patchMade = true; }
+      return route.fallback();
+    });
+    await page.goto(`/events/${EVENT_ID}`);
+    await page.getByLabel(/^timezone/i).fill('Not/AZone');
+    await page.getByRole('button', { name: /save changes/i }).click();
+    await expect(page.getByRole('alert')).toContainText(/not a valid timezone/i);
+    expect(patchMade).toBe(false);
+  });
+
+  test('shows error when the chosen local time falls in a DST spring-forward gap', async ({ page }) => {
+    let patchMade = false;
+    await setup(page, { patchBody: { success: true, data: { event: makeEvent() }, error: null } });
+    await page.route(`**/api/v1/events/${EVENT_ID}`, async (route) => {
+      if (route.request().method() === 'PATCH') { patchMade = true; }
+      return route.fallback();
+    });
+    await page.goto(`/events/${EVENT_ID}`);
+    await page.getByLabel(/^timezone/i).fill('America/New_York');
+    // 2026-03-08 02:00-02:59 never happens in America/New_York.
+    await page.getByLabel(/date.*time/i).fill('2026-03-08T02:30');
+    await page.getByRole('button', { name: /save changes/i }).click();
+    await expect(page.getByRole('alert')).toContainText(/does not exist/i);
+    expect(patchMade).toBe(false);
   });
 });
 
